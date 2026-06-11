@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DriveTime — best time to leave</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-2: #273449;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --work: #38bdf8;
+    --home: #fbbf24;
+    --good: #34d399;
+    --border: #334155;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  header {
+    padding: 28px 24px 8px;
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  .sub { color: var(--muted); font-size: 0.95rem; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px 24px 64px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 20px;
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto auto;
+    gap: 12px;
+    align-items: end;
+  }
+  @media (max-width: 760px) { .form-grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+  input {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 0.95rem;
+  }
+  input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  button {
+    padding: 10px 18px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--accent);
+    color: #082f49;
+    font-weight: 600;
+    font-size: 0.95rem;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button:disabled { opacity: 0.5; cursor: progress; }
+  .recos { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .recos { grid-template-columns: 1fr; } }
+  .reco {
+    border-radius: 12px;
+    padding: 16px 18px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .reco h3 { margin: 0 0 6px; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+  .reco .big { font-size: 1.9rem; font-weight: 700; }
+  .reco .big small { font-size: 0.95rem; font-weight: 500; color: var(--muted); }
+  .reco.work .big { color: var(--work); }
+  .reco.home .big { color: var(--home); }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 880px) { .charts { grid-template-columns: 1fr; } }
+  .chart-wrap { position: relative; height: 280px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.past td { color: var(--muted); opacity: 0.6; }
+  td.best { color: var(--good); font-weight: 700; }
+  /* Column tints: blue = Home -> Work, amber = Work -> Home. */
+  td:nth-child(2) { background: rgba(56, 189, 248, 0.11); }   /* work, with traffic */
+  td:nth-child(3) { background: rgba(56, 189, 248, 0.05); }   /* work, no traffic  */
+  td:nth-child(4) { background: rgba(251, 191, 36, 0.11); }   /* home, with traffic */
+  td:nth-child(5) { background: rgba(251, 191, 36, 0.05); }   /* home, no traffic  */
+  th:nth-child(2), th:nth-child(3) { background: #1f3a4d; }   /* solid for sticky header */
+  th:nth-child(4), th:nth-child(5) { background: #3a3320; }
+  /* Current-time row (only shown when viewing today). */
+  tr.now td { background: rgba(148, 163, 184, 0.18); opacity: 1; }
+  tr.now td:first-child {
+    box-shadow: inset 3px 0 0 0 var(--accent);
+    font-weight: 700;
+  }
+  tr.now td:first-child::after {
+    content: " · now";
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 0.78rem;
+  }
+  .table-scroll { max-height: 420px; overflow-y: auto; border-radius: 10px; }
+  .status { color: var(--muted); font-size: 0.9rem; min-height: 1.2em; }
+  .status.err { color: #f87171; }
+  .errbox {
+    border: 1px solid #7f1d1d;
+    background: rgba(248, 113, 113, 0.10);
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 20px;
+  }
+  .errbox h3 { margin: 0 0 8px; font-size: 0.95rem; color: #fca5a5; }
+  .errbox ul { margin: 0; padding-left: 18px; }
+  .errbox li { color: #fecaca; font-size: 0.88rem; margin-bottom: 4px; word-break: break-word; }
+  .errbox .hint { margin-top: 10px; font-size: 0.85rem; color: var(--muted); }
+  .errbox .hint a { color: var(--accent); }
+  .legend-note { color: var(--muted); font-size: 0.82rem; margin-top: 10px; }
+  .pill { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<header>
+  <h1>DriveTime</h1>
+  <div class="sub">Traffic-aware drive times every 15 minutes, 06:00–18:00 — so you know the best time to head in, and the best time to head home.</div>
+</header>
+
+<main>
+  <div class="card">
+    <div class="form-grid">
+      <div>
+        <label for="home">Home address</label>
+        <input id="home" placeholder="123 Main St, Springfield, IL" autocomplete="off" />
+      </div>
+      <div>
+        <label for="work">Work address</label>
+        <input id="work" placeholder="456 Office Park Dr, Springfield, IL" autocomplete="off" />
+      </div>
+      <div>
+        <label for="date">Date</label>
+        <input id="date" type="date" />
+      </div>
+      <div>
+        <label>&nbsp;</label>
+        <button id="go">Compute</button>
+      </div>
+    </div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div class="errbox" id="errBox" style="display:none">
+    <h3 id="errTitle">Some lookups failed</h3>
+    <ul id="errList"></ul>
+    <div class="hint" id="errHint" style="display:none"></div>
+  </div>
+
+  <div class="card" id="recoCard" style="display:none">
+    <div class="recos">
+      <div class="reco work">
+        <h3>Best time to leave for work</h3>
+        <div class="big" id="bestWork">—</div>
+      </div>
+      <div class="reco home">
+        <h3>Best time to leave work for home</h3>
+        <div class="big" id="bestHome">—</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="chartCard" style="display:none">
+    <div class="charts">
+      <div>
+        <div class="chart-wrap"><canvas id="chartWork"></canvas></div>
+        <div class="legend-note"><span class="pill" style="background:var(--work)"></span>Home → Work</div>
+      </div>
+      <div>
+        <div class="chart-wrap"><canvas id="chartHome"></canvas></div>
+        <div class="legend-note"><span class="pill" style="background:var(--home)"></span>Work → Home</div>
+      </div>
+    </div>
+    <div class="legend-note">Solid line = with predicted traffic. Dashed line = free-flow (no traffic). Past times of day show free-flow only.</div>
+  </div>
+
+  <div class="card" id="tableCard" style="display:none">
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Leave at</th>
+            <th class="num">→ Work</th>
+            <th class="num">(no traffic)</th>
+            <th class="num">→ Home</th>
+            <th class="num">(no traffic)</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let chartWork, chartHome;
+let renderedDate = null;   // the date (YYYY-MM-DD) currently shown in the table
+let nowTimer = null;
+
+const SLOT_START_MIN = 6 * 60;   // 06:00
+const SLOT_STEP_MIN = 15;
+const SLOT_COUNT = (18 * 60 - 6 * 60) / 15 + 1;  // 06:00..=18:00 = 49
+
+// Index of the slot whose 15-min window contains "now" — but only when the
+// table is showing today. Returns -1 when there's no current row to mark.
+function currentSlotIndex() {
+  const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
+  if (renderedDate !== today) return -1;
+  const d = new Date();
+  const mins = d.getHours() * 60 + d.getMinutes();
+  if (mins < SLOT_START_MIN) return -1;
+  const idx = Math.floor((mins - SLOT_START_MIN) / SLOT_STEP_MIN);
+  return (idx >= 0 && idx < SLOT_COUNT) ? idx : -1;
+}
+
+function highlightNow() {
+  const rows = document.querySelectorAll("#tbody tr");
+  const idx = currentSlotIndex();
+  rows.forEach((tr, i) => tr.classList.toggle("now", i === idx));
+}
+
+// Re-highlight at the top of every minute, self-correcting for drift.
+function scheduleNowTick() {
+  if (nowTimer) clearTimeout(nowTimer);
+  highlightNow();
+  const ms = (60 - new Date().getSeconds()) * 1000 + 50;
+  nowTimer = setTimeout(scheduleNowTick, ms);
+}
+
+// Restore saved inputs.
+try {
+  $("home").value = localStorage.getItem("dt_home") || "";
+  $("work").value = localStorage.getItem("dt_work") || "";
+} catch (e) {}
+// Default date = today (local).
+$("date").value = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
+
+function mins(secs) { return secs == null ? null : Math.round(secs / 60); }
+function fmtMin(secs) { const m = mins(secs); return m == null ? "—" : m + " min"; }
+
+function bestSlot(slots, dir) {
+  let best = null;
+  for (const s of slots) {
+    const leg = s[dir];
+    if (leg && leg.duration_secs != null) {
+      if (!best || leg.duration_secs < best.leg.duration_secs) best = { time: s.time, leg };
+    }
+  }
+  return best;
+}
+
+async function compute() {
+  const home = $("home").value.trim();
+  const work = $("work").value.trim();
+  const date = $("date").value;
+  if (!home || !work) { setStatus("Enter both a home and a work address.", true); return; }
+
+  try {
+    localStorage.setItem("dt_home", home);
+    localStorage.setItem("dt_work", work);
+  } catch (e) {}
+
+  setStatus("Computing drive times…");
+  hideErrors();
+  $("go").disabled = true;
+  try {
+    const resp = await fetch("/api/drivetimes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ home, work, date }),
+    });
+    let data;
+    try { data = await resp.json(); }
+    catch (e) { data = null; }
+    if (!resp.ok) {
+      setStatus("");
+      showErrors([(data && data.error) || ("Request failed (HTTP " + resp.status + ").")], "Request failed");
+      return;
+    }
+    render(data);
+    setStatus("");
+  } catch (e) {
+    setStatus("");
+    showErrors(["Could not reach the server: " + e.message], "Connection failed");
+  } finally {
+    $("go").disabled = false;
+  }
+}
+
+function setStatus(msg, isErr) {
+  const el = $("status");
+  el.textContent = msg || "";
+  el.className = "status" + (isErr ? " err" : "");
+}
+
+function hideErrors() { $("errBox").style.display = "none"; }
+
+// Show a red panel listing one or more error messages, with a contextual hint
+// when the failure looks like an API key / permissions / quota problem.
+function showErrors(messages, title) {
+  const list = [...new Set(messages.filter(Boolean))];
+  if (!list.length) { hideErrors(); return; }
+  $("errTitle").textContent = title || (list.length > 1 ? "Some lookups failed" : "Lookup failed");
+  const ul = $("errList");
+  ul.innerHTML = "";
+  for (const m of list) {
+    const li = document.createElement("li");
+    li.textContent = m;
+    ul.appendChild(li);
+  }
+  const joined = list.join(" ").toLowerCase();
+  const hintEl = $("errHint");
+  let hint = "";
+  if (/api key|api_key|permission_denied|\b401\b|\b403\b|not been used|is disabled|forbidden|unauthorized/.test(joined)) {
+    hint = 'This usually means the <code>GOOGLE_MAPS_API_KEY</code> is missing, invalid, ' +
+      'restricted, or the <b>Routes API</b> isn\'t enabled for the project. ' +
+      'Check the key in <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a> ' +
+      'and enable the <a href="https://console.cloud.google.com/apis/library/routes.googleapis.com" target="_blank" rel="noopener">Routes API</a>. ' +
+      'Remember to restart the server after changing the key.';
+  } else if (/quota|rate|resource_exhausted|\b429\b/.test(joined)) {
+    hint = "This looks like a quota or rate limit. Wait a moment and try again, or check your billing/quota in Google Cloud.";
+  } else if (/billing/.test(joined)) {
+    hint = "Google requires billing to be enabled on the project (the free monthly credit still applies).";
+  }
+  if (hint) { hintEl.innerHTML = hint; hintEl.style.display = ""; }
+  else { hintEl.style.display = "none"; }
+  $("errBox").style.display = "";
+}
+
+function anyErrors(slots) {
+  const errs = new Set();
+  for (const s of slots) {
+    if (s.to_work.error) errs.add(s.to_work.error);
+    if (s.to_home.error) errs.add(s.to_home.error);
+  }
+  return [...errs];
+}
+
+function render(data) {
+  const slots = data.slots;
+  renderedDate = data.date;
+
+  const errs = anyErrors(slots);
+  const haveAnyData = slots.some(s => s.to_work.duration_secs != null || s.to_home.duration_secs != null);
+
+  if (!haveAnyData) {
+    // Total failure — show the errors prominently and hide stale results.
+    showErrors(errs.length ? errs : ["No route results were returned."], "No drive times returned");
+    $("recoCard").style.display = "none";
+    $("chartCard").style.display = "none";
+    $("tableCard").style.display = "none";
+    return;
+  }
+  // Partial success: still render data, but flag the failures above it.
+  if (errs.length) showErrors(errs, "Some lookups failed");
+  else hideErrors();
+
+  // Recommendations
+  const bw = bestSlot(slots, "to_work");
+  const bh = bestSlot(slots, "to_home");
+  $("recoCard").style.display = "";
+  $("bestWork").innerHTML = bw
+    ? `${bw.time} <small>· ${fmtMin(bw.leg.duration_secs)}</small>`
+    : "—";
+  $("bestHome").innerHTML = bh
+    ? `${bh.time} <small>· ${fmtMin(bh.leg.duration_secs)}</small>`
+    : "—";
+
+  // Charts
+  $("chartCard").style.display = "";
+  const labels = slots.map(s => s.time);
+  drawChart("work");
+  drawChart("home");
+
+  function drawChart(which) {
+    const dir = which === "work" ? "to_work" : "to_home";
+    const color = which === "work" ? "#38bdf8" : "#fbbf24";
+    const traffic = slots.map(s => mins(s[dir].duration_secs));
+    const free = slots.map(s => mins(s[dir].static_secs));
+    const ctx = $(which === "work" ? "chartWork" : "chartHome").getContext("2d");
+    const existing = which === "work" ? chartWork : chartHome;
+    if (existing) existing.destroy();
+    const chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels,
+        datasets: [
+          { label: "With traffic", data: traffic, borderColor: color, backgroundColor: color + "33",
+            tension: 0.3, spanGaps: true, pointRadius: 2, fill: true },
+          { label: "No traffic", data: free, borderColor: color, borderDash: [5,4],
+            tension: 0.3, spanGaps: true, pointRadius: 0, fill: false },
+        ],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { color: "#94a3b8", boxWidth: 14 } },
+          title: { display: true, text: which === "work" ? "Home → Work" : "Work → Home", color: "#e2e8f0" },
+          tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y} min` } },
+        },
+        scales: {
+          x: { ticks: { color: "#94a3b8", maxRotation: 0, autoSkip: true, maxTicksLimit: 9 }, grid: { color: "#1f2a3b" } },
+          y: { ticks: { color: "#94a3b8", callback: (v) => v + "m" }, grid: { color: "#1f2a3b" }, title: { display: true, text: "minutes", color: "#94a3b8" } },
+        },
+      },
+    });
+    if (which === "work") chartWork = chart; else chartHome = chart;
+  }
+
+  // Table
+  $("tableCard").style.display = "";
+  const tbody = $("tbody");
+  tbody.innerHTML = "";
+  const bestWorkTime = bw ? bw.time : null;
+  const bestHomeTime = bh ? bh.time : null;
+  for (const s of slots) {
+    const tr = document.createElement("tr");
+    if (s.past) tr.className = "past";
+    const wBest = s.time === bestWorkTime ? " best" : "";
+    const hBest = s.time === bestHomeTime ? " best" : "";
+    tr.innerHTML =
+      `<td>${s.time}</td>` +
+      `<td class="num${wBest}">${fmtMin(s.to_work.duration_secs)}</td>` +
+      `<td class="num">${fmtMin(s.to_work.static_secs)}</td>` +
+      `<td class="num${hBest}">${fmtMin(s.to_home.duration_secs)}</td>` +
+      `<td class="num">${fmtMin(s.to_home.static_secs)}</td>`;
+    tbody.appendChild(tr);
+  }
+
+  // Mark the current-time row now, and keep it moving each minute.
+  scheduleNowTick();
+}
+
+$("go").addEventListener("click", compute);
+for (const id of ["home", "work", "date"]) {
+  $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") compute(); });
+}
+</script>
+</body>
+</html>
